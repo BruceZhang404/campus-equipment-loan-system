@@ -177,17 +177,23 @@ public final class CampusApp extends JFrame {
         JTextField email = f.text("电子邮件", "");
         JPasswordField password = f.password("密码");
         if (confirm("借用人注册", f)) {
+            String loginValue = value(login);
+            String campusValue = value(campus);
+            String nameValue = value(name);
+            String unitValue = value(unit);
+            String phoneValue = value(phone);
+            String emailValue = value(email);
             char[] value = password.getPassword();
             perform(() -> {
                 try {
                     var credential = Passwords.create(value);
-                    return database.call("sp_register", value(login), credential.salt(), credential.hash(),
-                                         value(campus), value(name), value(unit), value(phone), value(email));
+                    return database.call("sp_register", loginValue, credential.salt(), credential.hash(),
+                                         campusValue, nameValue, unitValue, phoneValue, emailValue);
                 } finally {
                     Arrays.fill(value, '\0');
                 }
             }, ignored -> {
-                loginName.setText(value(login));
+                loginName.setText(loginValue);
                 loginRole.setSelectedIndex(0);
                 setStatus("注册成功，可以登录", false);
             });
@@ -247,14 +253,7 @@ public final class CampusApp extends JFrame {
     private void logout() {
         if (session == null) return;
         String token = session.token();
-        perform(() -> database.call("sp_logout", token), ignored -> {
-            root.remove(home);
-            home = null;
-            session = null;
-            tabs = null;
-            loginStatus.setText("已退出登录");
-            cards.show(root, "login");
-        });
+        perform(() -> database.call("sp_logout", token), ignored -> returnToLogin("已退出登录", false));
     }
 
     private void addTab(String name, JPanel panel, Runnable reload) {
@@ -306,7 +305,7 @@ public final class CampusApp extends JFrame {
                         JOptionPane.showMessageDialog(this, "借用成功。\n借用编号 " + result.get(0)
                                 + "\n应还时间 " + result.get(1), "借用成功", JOptionPane.INFORMATION_MESSAGE);
                         load.run();
-                    });
+                    }, load);
                 }
             }));
         } else {
@@ -364,6 +363,7 @@ public final class CampusApp extends JFrame {
         JComboBox<String> range = new JComboBox<>(new String[] {"全部", "仅未归还"});
         Runnable reload = () -> load(table, hasRole("BORROWER") ? 11 : 13,
                                      "sp_records", null, range.getSelectedIndex() == 1);
+        range.addActionListener(e -> reload.run());
         JPanel filters = bar(new JLabel("状态范围"), range, button("刷新", reload));
         if (hasRole("BORROWER")) {
             filters.add(new JLabel("请将设备交到管理单位，由设备管理员办理归还。"));
@@ -373,7 +373,11 @@ public final class CampusApp extends JFrame {
             actions.add(button("办理归还", () -> {
                 List<String> row = selected(table);
                 if (row != null && confirm("办理归还", "借用编号 " + row.get(0) + "   " + row.get(2))) {
-                    change("归还已办理", reload, "sp_return", Long.valueOf(row.get(0)));
+                    Runnable showAll = () -> {
+                        if (range.getSelectedIndex() == 0) reload.run();
+                        else range.setSelectedIndex(0);
+                    };
+                    change("归还已办理", showAll, "sp_return", Long.valueOf(row.get(0)));
                 }
             }));
         }
@@ -414,12 +418,17 @@ public final class CampusApp extends JFrame {
         JTextField email = f.text("电子邮件", "");
         JPasswordField password = f.password("初始密码");
         if (confirm("新增设备管理员", f)) {
+            String loginValue = value(login);
+            String nameValue = value(name);
+            Integer unitValue = choice(unit);
+            String phoneValue = value(phone);
+            String emailValue = value(email);
             char[] value = password.getPassword();
             perform(() -> {
                 try {
                     var credential = Passwords.create(value);
-                    return call("sp_create_manager", value(login), credential.salt(), credential.hash(),
-                                value(name), choice(unit), value(phone), value(email));
+                    return call("sp_create_manager", loginValue, credential.salt(), credential.hash(),
+                                nameValue, unitValue, phoneValue, emailValue);
                 } finally {
                     Arrays.fill(value, '\0');
                 }
@@ -458,6 +467,7 @@ public final class CampusApp extends JFrame {
             List<List<String>> rows = options.stream().map(o -> List.of(o.id().toString(), o.name())).toList();
             table.show(new Database.Data(List.of("编号", "名称"), rows), 2);
             setStatus("共 " + rows.size() + " 项", false);
+            refreshClock();
         });
         Runnable add = () -> editCatalog(title, kind, null, reload);
         Runnable edit = () -> {
@@ -516,6 +526,7 @@ public final class CampusApp extends JFrame {
             }
             table.show(new Database.Data(List.of("排名", "登录名", "借用", "归还", "合计"), rows), 5);
             setStatus("按操作总数降序、登录名升序", false);
+            refreshClock();
         });
         addTab("日志统计", panel(bar(button("运行 MapReduce", reload), totals), table, null), reload);
     }
@@ -537,6 +548,7 @@ public final class CampusApp extends JFrame {
             }
             table.show(new Database.Data(List.of("项目", "内容"), rows), 2);
             setStatus("个人信息", false);
+            refreshClock();
         });
         JButton edit = button("修改联系方式或密码", () ->
                 perform(() -> call("sp_profile").first(), profile -> editProfile(profile, reload)));
@@ -552,6 +564,8 @@ public final class CampusApp extends JFrame {
         JPasswordField old = f.password("当前密码（改密码时填写）");
         JPasswordField next = f.password("新密码（留空则保持原密码）");
         if (confirm("修改个人信息", f)) {
+            String phoneValue = value(phone);
+            String emailValue = manager ? null : value(email);
             char[] oldPassword = old.getPassword();
             char[] newPassword = next.getPassword();
             perform(() -> {
@@ -564,7 +578,7 @@ public final class CampusApp extends JFrame {
                         previous = Passwords.hash(oldPassword, salt);
                         credential = Passwords.create(newPassword);
                     }
-                    return call("sp_save_profile", value(phone), manager ? null : value(email), previous,
+                    return call("sp_save_profile", phoneValue, emailValue, previous,
                                 credential == null ? null : credential.salt(),
                                 credential == null ? null : credential.hash());
                 } finally {
@@ -585,6 +599,29 @@ public final class CampusApp extends JFrame {
         });
     }
 
+    private void refreshClock() {
+        if (session == null) return;
+        String token = session.token();
+        new SwingWorker<String, Void>() {
+            @Override protected String doInBackground() throws Exception {
+                return database.call("sp_clock", token).first().get(0);
+            }
+
+            @Override protected void done() {
+                if (session == null || !session.token().equals(token)) return;
+                try {
+                    clock.setText("模拟北京时间   " + get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof SQLException sql && Database.isSessionExpired(sql)) {
+                        returnToLogin(Database.errorMessage(sql), true);
+                    }
+                }
+            }
+        }.execute();
+    }
+
     private void change(String message, Runnable reload, String procedure, Object... args) {
         perform(() -> call(procedure, args), ignored -> afterChange(message, reload));
     }
@@ -595,6 +632,10 @@ public final class CampusApp extends JFrame {
     }
 
     private <T> void perform(Callable<T> operation, Consumer<T> success) {
+        perform(operation, success, null);
+    }
+
+    private <T> void perform(Callable<T> operation, Consumer<T> success, Runnable onBusinessFailure) {
         if (busy) return;
         busy = true;
         if (tabs != null) tabs.setEnabled(false);
@@ -608,16 +649,44 @@ public final class CampusApp extends JFrame {
                 busy = false;
                 if (tabs != null) tabs.setEnabled(true);
                 try {
-                    success.accept(get());
+                    T result = get();
+                    try {
+                        success.accept(result);
+                    } catch (RuntimeException failure) {
+                        showError("界面更新失败：" + (failure.getMessage() == null ? "未知错误" : failure.getMessage()));
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     showError("操作已中断");
                 } catch (ExecutionException e) {
                     Throwable ex = e.getCause();
-                    showError(ex instanceof SQLException sql ? Database.errorMessage(sql) : ex.getMessage());
+                    if (ex instanceof SQLException sql && Database.isSessionExpired(sql)) {
+                        returnToLogin(Database.errorMessage(sql), true);
+                        return;
+                    }
+                    showError(ex instanceof SQLException sql ? Database.errorMessage(sql)
+                            : ex.getMessage() == null ? "操作失败" : ex.getMessage());
+                    if (onBusinessFailure != null && ex instanceof SQLException sql && sql.getErrorCode() == 1644) {
+                        onBusinessFailure.run();
+                    }
                 }
             }
         }.execute();
+    }
+
+    private void returnToLogin(String message, boolean error) {
+        if (home != null) root.remove(home);
+        home = null;
+        session = null;
+        tabs = null;
+        refreshers.clear();
+        units = List.of();
+        categories = List.of();
+        loginPassword.setText("");
+        setStatus(message, error);
+        cards.show(root, "login");
+        root.revalidate();
+        root.repaint();
     }
 
     private void setStatus(String message, boolean error) {

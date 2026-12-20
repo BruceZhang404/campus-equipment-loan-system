@@ -3,13 +3,17 @@ DELIMITER //
 
 CREATE PROCEDURE require_actor(IN p_token CHAR(64), IN p_role VARCHAR(10), OUT p_id INT)
 BEGIN
+    DECLARE v_actual_role VARCHAR(10);
     SET p_id = NULL;
-    SELECT a.account_id INTO p_id
+    SELECT a.account_id, a.role INTO p_id, v_actual_role
     FROM app_session s JOIN account a USING (account_id)
     WHERE s.token_hash = SHA2(p_token, 256) AND s.expires_at > UTC_TIMESTAMP()
-      AND a.enabled = 1 AND (p_role IS NULL OR a.role = p_role);
+      AND a.enabled = 1;
     IF p_id IS NULL THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '没有此操作权限，或登录已失效';
+        SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 45001, MESSAGE_TEXT = '登录已失效，请重新登录';
+    END IF;
+    IF p_role IS NOT NULL AND v_actual_role <> p_role THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '没有此操作权限';
     END IF;
 END//
 
@@ -58,7 +62,7 @@ BEGIN
     IF v_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '登录名、密码或角色错误';
     END IF;
-    IF (SELECT enabled FROM account WHERE account_id = v_id) = 0 THEN
+    IF (SELECT enabled FROM account WHERE account_id = v_id) <> 1 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '账户已停用';
     END IF;
     IF p_token IS NULL OR CONVERT(p_token USING utf8mb4) COLLATE utf8mb4_bin NOT REGEXP '^[a-f0-9]{64}$' THEN
@@ -453,6 +457,13 @@ BEGIN
     END IF;
     IF p_action <> 'DELETE' AND COALESCE(TRIM(p_name), '') = '' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '请输入名称';
+    END IF;
+    IF p_action IN ('EDIT','DELETE') THEN
+        IF p_kind = 'UNIT' AND NOT EXISTS (SELECT 1 FROM management_unit WHERE unit_id = p_id) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '管理单位不存在，请刷新后重试';
+        ELSEIF p_kind = 'CATEGORY' AND NOT EXISTS (SELECT 1 FROM equipment_category WHERE category_id = p_id) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '设备类别不存在，请刷新后重试';
+        END IF;
     END IF;
     IF p_kind = 'UNIT' THEN
         CASE p_action

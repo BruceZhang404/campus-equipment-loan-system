@@ -9,6 +9,8 @@ import java.util.Collections;
 import java.util.List;
 
 final class Database {
+    static final int SESSION_EXPIRED = 45001;
+
     record Data(List<String> headers, List<List<String>> rows) {
         List<String> first() throws SQLException {
             if (rows.isEmpty()) {
@@ -74,6 +76,15 @@ final class Database {
     }
 
     static String errorMessage(SQLException error) {
+        if (error.getErrorCode() == SESSION_EXPIRED) {
+            return "登录已失效，请重新登录";
+        }
+        if (error.getErrorCode() == 1045) {
+            return "数据库账号或密码不正确，请检查运行账号配置";
+        }
+        if (error.getSQLState() != null && error.getSQLState().startsWith("08")) {
+            return "无法连接数据库，请确认 MySQL 已启动并检查端口配置";
+        }
         return switch (error.getErrorCode()) {
             case 1062 -> "编号、登录名或名称已存在";
             case 1451 -> "仍有设备、账户或借还记录引用此项，无法删除";
@@ -82,5 +93,9 @@ final class Database {
             case 1292, 1525 -> "日期格式不正确，请使用 YYYY-MM-DD";
             default -> error.getMessage();
         };
+    }
+
+    static boolean isSessionExpired(SQLException error) {
+        return error.getErrorCode() == SESSION_EXPIRED;
     }
 }

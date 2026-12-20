@@ -6,7 +6,7 @@ Java Swing 桌面客户端，MySQL 存储设备数据和借还记录。借用、
 
 ## 环境与初始化
 
-- JDK 17 或以上、MySQL 5.7 或 8.0、MySQL Connector/J 8.0.33。演示在 MySQL 5.7.24 上验证。以下命令在 README 所在目录运行。
+- JDK 17 或以上、MySQL 5.7 或 8.0、MySQL Connector/J 8.0.33。演示在 MySQL 5.7.24 上验证。以下命令在 README 所在目录运行；Windows 请直接使用下方「Windows 运行说明」中的命令。
 - MySQL 须监听本机 `127.0.0.1`。安装账号需能建库、建存储过程和触发器、创建数据库账号并授权。默认库名为 `campus_equipment`。
 - `初始化.sql` 会重建课程专用数据库及其两个运行账号。初始化时依次建立关系表、导入样例、创建触发器和存储过程，再授予执行权限。
 
@@ -14,7 +14,7 @@ Java Swing 桌面客户端，MySQL 存储设备数据和借还记录。借用、
 mysql --default-character-set=utf8mb4 -u root -p < SQL程序/初始化.sql
 ```
 
-如果 MySQL 在其他端口运行，请在初始化命令中加相应的连接选项，并为启动客户端和日志进程的终端设置 `CAMPUS_DB_PORT`，默认 3306。Windows PowerShell 可从 `cmd.exe` 执行含 `<` 的初始化命令。
+如果 MySQL 在其他端口运行，请在初始化命令中加相应的连接选项（如 `-P 3307`），并为启动客户端和日志进程的终端设置 `CAMPUS_DB_PORT`，默认 3306。
 
 下载 [MySQL Connector/J 8.0.33](https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/8.0.33/mysql-connector-j-8.0.33.jar)，本例将 JAR 放在 `lib` 下。编译时无需加载 JDBC 驱动。
 
@@ -29,9 +29,73 @@ java -cp 'build:lib/mysql-connector-j-8.0.33.jar' LogPublisher
 java -cp 'build:lib/mysql-connector-j-8.0.33.jar' CampusApp
 ```
 
-Windows 的类路径用 `;` 分隔，例如在 `cmd.exe` 使用 `java -cp "build;lib/mysql-connector-j-8.0.33.jar" CampusApp`，启动日志进程时将末尾类名换成 `LogPublisher`。
-
 客户端默认使用数据库账号 `campus_app`，日志进程使用 `campus_log`。运行密码在 `SQL程序/05_permissions.sql` 中配置。如改动，分别在启动终端设置 `CAMPUS_APP_PASSWORD` 和 `CAMPUS_LOG_PASSWORD`。日志默认写到 `运行数据/操作.log`，可用环境变量 `CAMPUS_LOG_PATH` 指定其他路径，两进程用同一路径。从客户端退出后，可用 Ctrl+C 停止发布进程。
+
+## Windows 运行说明
+
+以下步骤适用于 Windows 10 / 11，命令在 `cmd.exe` 中执行。先在文件资源管理器打开仓库根目录（含 `README.md` 的目录），在地址栏输入 `cmd` 并回车，即可在该目录打开命令提示符。
+
+1. 确认工具可用。安装 JDK 17 或以上（需包含 `javac`）和 MySQL 5.7 / 8.0，并确保 MySQL 服务已启动：
+
+   ```bat
+   java -version
+   javac -version
+   mysql --version
+   ```
+
+   如果提示找不到 `javac`，请安装 JDK（不是仅 JRE）并重新打开终端；如果提示找不到 `mysql`，请把 MySQL 的 `bin` 目录（例如 `C:\Program Files\MySQL\MySQL Server 8.0\bin`）加入 `PATH`，或在该终端用 `mysql.exe` 的完整路径代替下面的 `mysql`。也可以用 `where javac`、`where mysql` 检查实际调用的程序。若连接数据库失败，请确认 Windows 服务中的 MySQL 已启动（服务名通常为 `MySQL80`，MySQL 5.7 为 `MySQL57`）。
+
+2. 准备驱动。可以从 [MySQL Connector/J 8.0.33](https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/8.0.33/mysql-connector-j-8.0.33.jar) 手动下载并另存为 `lib\mysql-connector-j-8.0.33.jar`，也可以在 `cmd.exe` 中执行：
+
+   ```bat
+   if not exist lib mkdir lib
+   curl.exe -L -o lib\mysql-connector-j-8.0.33.jar https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/8.0.33/mysql-connector-j-8.0.33.jar
+   ```
+
+3. 初始化数据库（会重建 `campus_equipment`，需输入 MySQL root 密码）：
+
+   ```bat
+   mysql --default-character-set=utf8mb4 -u root -p < SQL程序\初始化.sql
+   ```
+
+   PowerShell 不支持 `<` 输入重定向，这一步请在 `cmd.exe` 中执行（在 PowerShell 里输入 `cmd` 进入命令提示符即可）。
+
+   若提示 `Failed to open file 'SQL程序/...'`（少数 Windows MySQL 客户端无法解析中文相对路径），可改为逐文件重定向：在仓库根目录按 `初始化.sql` 中的顺序，分别对 `SQL程序\01_schema.sql`、`示例数据\seed.sql`、`SQL程序\02_integrity.sql`、`SQL程序\03_application.sql`、`SQL程序\04_reports.sql`、`SQL程序\05_permissions.sql` 执行同样带 `--default-character-set=utf8mb4 -u root -p` 的命令，例如 `mysql --default-character-set=utf8mb4 -u root -p < SQL程序\01_schema.sql`。
+
+4. 编译：
+
+   ```bat
+   javac --release 17 -encoding UTF-8 -d build 源代码\CampusApp.java 源代码\Database.java 源代码\Passwords.java 源代码\LogPublisher.java MapReduce\LogMapReduce.java
+   ```
+
+5. 启动。打开两个 `cmd.exe` 窗口并都进入仓库根目录。先在窗口 A 启动日志发布进程，看到“日志已发布”后，再在窗口 B 启动客户端。
+
+   窗口 A（日志发布进程，保持运行）：
+
+   ```bat
+   java -cp "build;lib\mysql-connector-j-8.0.33.jar" LogPublisher
+   ```
+
+   窗口 B（桌面客户端）：
+
+   ```bat
+   java -cp "build;lib\mysql-connector-j-8.0.33.jar" CampusApp
+   ```
+
+   Windows 的类路径分隔符是 `;`，与 macOS / Linux 的 `:` 不同；`-cp` 参数须加双引号。关闭客户端后，在窗口 A 按 `Ctrl+C` 停止发布进程。
+
+6. 修改端口、账号密码或日志路径。在启动对应进程的终端中先 `set` 变量，再执行启动命令；每个新开的 `cmd.exe` 窗口都要重新设置。下面以非默认端口和自定义日志路径为例，若改过数据库密码，请把占位文字换成实际值：
+
+   ```bat
+   set "CAMPUS_DB_PORT=3307"
+   set "CAMPUS_APP_PASSWORD=你的应用账号密码"
+   set "CAMPUS_LOG_PASSWORD=你的日志账号密码"
+   set "CAMPUS_LOG_PATH=D:\campus-data\operation.log"
+   ```
+
+   `CAMPUS_DB_PORT` 只影响 Java 客户端和日志进程，初始化 `mysql.exe` 时仍需另加 `-P 3307`；`CAMPUS_APP_PASSWORD` 供客户端使用，`CAMPUS_LOG_PASSWORD` 供日志进程使用，必须与 `SQL程序\05_permissions.sql` 中的密码一致。默认日志路径为当前目录下的 `运行数据\操作.log`，客户端和日志进程须使用相同的 `CAMPUS_LOG_PATH`。发布期间不要让其他程序占用日志文件；若路径不可写或被占用，发布进程会提示失败并自动重试，建议把日志放在本地磁盘。
+
+**PowerShell 说明**：编译、启动和 `report` 命令与 cmd 相同；初始化请用 `cmd.exe`，或在 PowerShell 中执行 `cmd /c "mysql --default-character-set=utf8mb4 -u root -p < SQL程序\初始化.sql"`。环境变量改用 `$env:CAMPUS_DB_PORT = "3307"` 这样设置。日志统计请见 [MapReduce/运行说明.md](MapReduce/运行说明.md)。
 
 ## 演示账户
 
